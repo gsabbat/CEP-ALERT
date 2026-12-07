@@ -35,7 +35,18 @@ from pathlib import Path
 
 API = os.environ.get("CEP_API", "https://tableau.cephaiti.ht/api/tableau/candidats")
 STATE_FILE = Path(__file__).parent / "state" / "known.json"
-USER_AGENT = "Mozilla/5.0 (CEP candidate tracker; personal use)"
+USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+# Same headers a browser sends when the CEP dashboard asks for data.
+BROWSER_HEADERS = {
+    "User-Agent": USER_AGENT,
+    "Accept": "application/json",
+    "Accept-Language": "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Referer": "https://tableau.cephaiti.ht/",
+    "Sec-Fetch-Dest": "empty",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Site": "same-origin",
+}
 
 LISTS = {
     "president":   {"label": "Président",          "params": {"poste": "Président"}},
@@ -67,7 +78,7 @@ BASELINE_COUNTS = {"president": 33, "senateur_se": 43, "depute_se": 136}
 # ---------- fetching ----------
 
 def get_json(url, tries=3):
-    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
+    req = urllib.request.Request(url, headers=BROWSER_HEADERS)
     for attempt in range(1, tries + 1):
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
