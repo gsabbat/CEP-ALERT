@@ -165,16 +165,22 @@ def alert(title, body, urgent=False):
 # ---------- main ----------
 
 def main():
-    watch = [w.strip() for w in os.environ.get("WATCH") or DEFAULT_WATCH.split(",") if w.strip()]
+    watch = [w.strip() for w in (os.environ.get("WATCH") or DEFAULT_WATCH).split(",") if w.strip()]
     state = json.loads(STATE_FILE.read_text("utf-8")) if STATE_FILE.exists() else {}
-    first_run = not state
+    first_run = not any(k for k in state if not k.startswith("_"))
     changed = False
     summary = []
+    errors = []
 
     for name in watch:
         cfg = LISTS[name]
         print(f"Checking {cfg['label']} ...")
-        items, total = fetch_list(cfg["params"])
+        try:
+            items, total = fetch_list(cfg["params"])
+        except Exception as exc:
+            print(f"  could not reach the CEP site: {exc}")
+            errors.append(f"{cfg['label']}: {exc}")
+            continue
         current = {key(c): describe(c) for c in items}
         roles = {"Titulaire": 0, "1er Adjoint": 1, "2ème Adjoint": 2}
         team_order = {key(c): (c.get("structure") or "", roles.get(c.get("position"), 3), key(c)) for c in items}
@@ -229,16 +235,31 @@ def main():
             state[name] = current
             changed = True
 
-    for old in [k for k in state if k not in watch]:
+    # Site outage: alert once when it starts and once when it ends, never fail the run.
+    down = state.get("_site_down")
+    if errors and not down:
+        state["_site_down"] = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
+        changed = True
+        alert("CEP tracker: site not reachable",
+              "The tracker could not read the CEP candidate list.\n" + "\n".join(errors) +
+              "\n\nIt keeps trying every run. You will get one message when it works again.\n"
+              "Check https://tableau.cephaiti.ht/ in your browser to see if the site is up.")
+    elif not errors and down:
+        del state["_site_down"]
+        changed = True
+        alert("CEP tracker: site is back",
+              f"The CEP candidate list can be read again (it was down since {down}).")
+
+    for old in [k for k in state if k not in watch and not k.startswith("_")]:
         del state[old]  # stop keeping lists that are no longer watched
         changed = True
 
-    if not first_run and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+    if not first_run and not errors and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
         # Run started by hand from the Actions tab: send a status message as a test.
         alert("CEP tracker check (manual run)",
               "The tracker is working. Candidates now on the site:\n" + "\n".join(summary))
 
-    if first_run:
+    if first_run and not errors:
         alert("CEP tracker is running",
               "Candidates now on the site:\n" + "\n".join(summary) +
               "\n\nYou will get an alert each time a name is added or removed.")
